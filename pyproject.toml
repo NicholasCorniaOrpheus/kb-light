@@ -10,7 +10,7 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
 ]
-version = "0.1.5"
+version = "0.1.0"
 description = "Knowledge Base light static site generator from Obsidian vaut."
 readme = "README.md"
 keywords = ["obsidian","knowledge-base","knowledge-graph","digital-humanities","static-site-generator"]

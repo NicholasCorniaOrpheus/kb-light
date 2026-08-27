@@ -63,7 +63,7 @@ def rdf_serialization(
 
     try:
         g.serialize(destination=output_path, format=serialization_format)
-        print(f"✓ RDF serialized to {output_path}")
+        # print(f"✓ RDF serialized to {output_path}")
     except Exception as e:
         print(f"✗ Serialization failed: {e}")
 

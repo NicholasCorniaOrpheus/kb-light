@@ -47,7 +47,7 @@ def flatten_json_entities_to_csv(
             df = pd.DataFrame(flattened_rows)
             csv_path = csv_dir / f"{file.stem}.csv"
             df.to_csv(csv_path, sep=",", index=False)
-            print(f"✓ Exported {file.name} → {csv_path}")
+            # print(f"✓ Exported {file.name} → {csv_path}")
 
         except Exception as e:
             print(f"✗ Error processing {file.name}: {e}")

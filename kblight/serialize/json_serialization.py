@@ -10,6 +10,7 @@ def yaml_metadata_to_json(
     """
     output_json_dir = Path(output_json_dir)
     yaml_dir = Path(yaml_dir)
+    output_json_dir.mkdir(parents=True, exist_ok=True)  # Create output dir
     for file in yaml_dir.glob("*.y*ml"):
         entity = utilities.yaml2dict(file)
         # JSON export

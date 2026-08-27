@@ -10,6 +10,7 @@ def extract_assets_from_local_paths(
     vault_path: str | Path,
     vault_base_url: str,
     IIIF_manifest_path="has_version/IIIF_manifest",
+    bibtex_key="bibtex",
     assets_path="local_asset_path",
 ):
     """
@@ -31,6 +32,10 @@ def extract_assets_from_local_paths(
         if entity.get("assets") is None:
             entity["assets"] = {}
 
+        # 1. Collect all IIIF_manifests from statements
+        IIIF_keys = IIIF_manifest_path.split("/")
+        IIIF_value = None
+
         # 1. Extract IIIF_manifest from nested statements (only depth 2 is allowed)
         IIIF_keys = IIIF_manifest_path.split("/")
         IIIF_value = None
@@ -42,14 +47,14 @@ def extract_assets_from_local_paths(
                 IIIF_value = entity["statements"].get(IIIF_keys[0])
             elif len(IIIF_keys) == 2:
                 # nested case
-                # check if we have a lsit or dict structure
+                # check if we have a list or dict structure
                 if isinstance(entity["statements"][IIIF_keys[0]], list):
+                    IIIF_value = []
                     for elem in entity["statements"][IIIF_keys[0]]:
                         if IIIF_keys[1] in elem.keys():
-                            IIIF_value = elem[IIIF_keys[1]]
-                            break
+                            IIIF_value.append(elem[IIIF_keys[1]])
                 else:
-                    IIIF_value = entity["statements"][IIIF_keys[0]].get(IIIF_keys[1])
+                    IIIF_value = [entity["statements"][IIIF_keys[0]].get(IIIF_keys[1])]
             else:
                 # ignore more nested values
                 pass
@@ -57,6 +62,21 @@ def extract_assets_from_local_paths(
             pass
 
         entity["assets"]["iiif"] = IIIF_value
+
+        # 1.2 Bibtext extraction. Only depth 0 is allowed, as bibtex is a single filepath string.
+        bibtex_path = entity["assets"].get("bibtex")
+
+        # CHECK: Ensure bibtex_path is not NaN before processing
+        is_nan = isinstance(bibtex_path, float) and math.isnan(bibtex_path_data)
+
+        if bibtex_path and not is_nan and isinstance(bibtex_path, str):
+            if not bibtex_path.startswith("http"):
+                bibtex_rel_path = bibtex_path.lstrip("./")
+                full_url = f"{vault_base_url}/{bibtex_rel_path}".replace("//", "/")
+                entity["assets"]["bibtex"] = full_url
+        else:
+            # If it is NaN or missing, set it to an empty list to avoid D3 errors
+            entity["assets"]["bibtex"] = ""
 
         # 2. Collect local files from vault based on extension
         local_rel_path = entity["assets"].get(assets_path)
@@ -150,7 +170,8 @@ def add_local_graph_to_assets(
 
     # generate list of graph_dir objects
     graph_dict = {
-        file.stem: f"{graph_base_url}{str(file)}" for file in graph_dir.glob("*.json")
+        file.stem: f"{graph_base_url}{str(file.name)}"
+        for file in graph_dir.glob("*.json")
     }
 
     for file in yaml_dir.glob("*.y*ml"):

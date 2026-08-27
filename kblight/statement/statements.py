@@ -1,6 +1,6 @@
 from pathlib import Path
 from kblight import utilities
-import yaml
+from kblight.entity import import_md
 
 
 def organize_statements(yaml_dir: str | Path, properties_mapping_path: str | Path):
@@ -75,7 +75,9 @@ def add_labels_to_statements(
     Add 'label' keys to entity statements for kb-light.
     """
     if not mapping_index:
-        mapping_index = generate_label_uri_mapping(base_url=base_url, yaml_dir=yaml_dir)
+        mapping_index = import_md.generate_label_uri_mapping(
+            base_url=base_url, yaml_dir=yaml_dir
+        )
 
     # create a reverse_index
     reverse_index = {v: k for k, v in mapping_index.items()}

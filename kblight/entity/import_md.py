@@ -6,7 +6,6 @@ from copy import deepcopy
 
 # Dealing with Markdown metadata
 import frontmatter
-import yaml
 import shortuuid
 
 from kblight import utilities
@@ -71,7 +70,7 @@ def extract_metadata(
                     metadata["n_id"] = shortuuid.decode(metadata["id"]).int
 
                     # Default class to Thing if not present
-                    if "class" is not in metadata.keys():
+                    if "class" not in metadata.keys():
                         metadata["class"] = ""
 
                     # Add content as field
@@ -111,11 +110,16 @@ def extract_metadata(
                         metadata["base_name"] = file.stem
                         metadata["filename"] = file.name
                         metadata["id"] = utilities.truncated_uuid(id_length)
+                        # Overwrite empty label to "base_name"
+                        if "label" not in metadata:
+                            metadata["label"] = metadata["base_name"]
+                        elif metadata["label"] in ["", None]:
+                            metadata["label"] = metadata["base_name"]
                         # add numerical_id for bisect search
                         metadata["n_id"] = shortuuid.decode(metadata["id"]).int
 
                         # Default class to Thing if not present
-                        if "class" is not in metadata.keys():
+                        if "class" not in metadata.keys():
                             metadata["class"] = ""
 
                         # Add content as field
@@ -129,6 +133,7 @@ def extract_metadata(
 
                     except Exception as e:
                         print(f"Error parsing {file.name}: {e}")
+                        input()
                 else:
                     updated_entities += 1
                     # updating existing one
@@ -141,6 +146,11 @@ def extract_metadata(
                     metadata = page.metadata
                     metadata["base_name"] = file.stem
                     metadata["filename"] = file.name
+                    # Overwrite empty label to "base_name"
+                    if "label" not in metadata:
+                        metadata["label"] = metadata["base_name"]
+                    elif metadata["label"] in ["", None]:
+                        metadata["label"] = metadata["base_name"]
                     # preserve UUID from URI
                     metadata["id"] = entity_uuid
                     metadata["n_id"] = shortuuid.decode(metadata["id"]).int
@@ -272,7 +282,7 @@ def generate_label_uuid_mapping(yaml_dir: str | Path = "./yaml") -> dict:
             try:
                 entity = utilities.yaml2dict(file)
 
-                if "id" and "filename" in entity["metadata"]:
+                if "base_name" in entity["metadata"]:
                     # Strip .md extension from the original filename to get the core name
                     entity_name = entity["metadata"]["base_name"]
                     # Format absolute URI (stripping trailing slash safely to avoid double slashes)
@@ -297,7 +307,7 @@ def generate_label_uri_mapping(base_url: str, yaml_dir: str | Path = "./yaml") -
             try:
                 entity = utilities.yaml2dict(file)
 
-                if "id" and "filename" in entity["metadata"]:
+                if "base_name" in entity["metadata"]:
                     # Strip .md extension from the original filename to get the core name
                     entity_name = entity["metadata"]["base_name"]
                     # Format absolute URI (stripping trailing slash safely to avoid double slashes)

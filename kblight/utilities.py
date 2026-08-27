@@ -9,7 +9,9 @@ from time import gmtime, strftime, time
 import math
 import os
 import requests
-import yaml
+
+# import yaml
+import yamlrocks
 
 # UUID libraries
 import uuid
@@ -37,13 +39,15 @@ def truncated_uuid(length=12):
 
 def yaml2dict(yml_path, encoding="utf-8"):
     with open(yml_path, "r", encoding=encoding) as f:
-        entity_data = yaml.safe_load(f)
+        entity_data = yamlrocks.load(f)
     return entity_data
 
 
-def dict2yaml(d, yml_path, encoding="utf-8", allow_unicode=True, sort_keys=False):
+# def dict2yaml(d, yml_path, encoding="utf-8", allow_unicode=True, sort_keys=False):
+def dict2yaml(d, yml_path, encoding="utf-8"):
     with open(yml_path, "w", encoding=encoding) as f:
-        yaml.dump(d, f, allow_unicode=allow_unicode, sort_keys=sort_keys)
+        # yaml.dump(d, f, allow_unicode=allow_unicode, sort_keys=sort_keys)
+        yamlrocks.dump(d, f)
 
 
 def csv2dict(csv_filename, encoding="utf-8-sig", orient="records", na_values=""):

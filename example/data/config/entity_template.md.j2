@@ -1,11 +1,11 @@
 # {{ metadata.label }} ({{ metadata.id }})
 
 {# 1. Export Buttons #}
-[JSON :material-code-json:](https://raw.githubusercontent.com/NicholasCorniaOrpheus/tresor-des-demoiselles/main/data/json/{{ metadata.id }}.json){ .md-button }
-[RDF :material-vector-link:](https://raw.githubusercontent.com/NicholasCorniaOrpheus/tresor-des-demoiselles/main/data/rdf/{{ metadata.id }}.ttl){ .md-button }
-[CSV :material-table:](https://raw.githubusercontent.com/NicholasCorniaOrpheus/tresor-des-demoiselles/main/data/csv/{{ metadata.id }}.csv){ .md-button }
+[JSON :material-code-json:](https://raw.githubusercontent.com/NicholasCorniaOrpheus/accademia-degli-incompresi/main/data/json/{{ metadata.id }}.json){ .md-button }
+[RDF :material-vector-link:](https://raw.githubusercontent.com/NicholasCorniaOrpheus/accademia-degli-incompresi/main/data/rdf/{{ metadata.id }}.ttl){ .md-button }
+[CSV :material-table:](https://raw.githubusercontent.com/NicholasCorniaOrpheus/accademia-degli-incompresi/main/data/csv/{{ metadata.id }}.csv){ .md-button }
 {%- if assets and assets.local_asset_path %}
-[:material-github: assets folder](https://github.com/NicholasCorniaOrpheus/tresor-des-demoiselles/tree/main/data/vault/{{ assets.local_asset_path | replace('./', '') }}){ .md-button }
+[:material-github: assets folder](https://github.com/NicholasCorniaOrpheus/accademia-degli-incompresi/tree/main/data/accademia-degli-incompresi/{{ assets.local_asset_path | replace('./', '') }}){ .md-button }
 {%- endif %}
 
 {# 2. Metadata Admonition - Filtering out n_id, base_name, and filename #}
@@ -82,10 +82,10 @@
           [{{ item.label }}]({{ item.value }})
         {%- elif item.value -%}
           {%- if item.value is string and item.value.startswith('http') -%}
-
             [{{ (item.value.rstrip('/').split('/')|last).split('=')|last }}]({{ item.value }})
           {%- else -%}
-          {% if item.value is iterable and item.value is not string %}{{ item.value | join('; ') }}{% else %}{{ item.value }}{% endif %}
+            {#- Implementation: Add <br> before each newline and maintain 6-space indent -#}
+            {% if item.value is iterable and item.value is not string %}{{ item.value | join('; ') }}{% else %}{{ item.value | string | replace('\n', '<br>\n      ') }}{% endif %}
           {%- endif -%}
         {%- endif -%}
         
@@ -93,16 +93,16 @@
         * {{ subk | replace('_', ' ') }}: 
         {%- set subv_list = subv if subv is iterable and subv is not string and subv is not mapping else [subv] -%}
         {%- for sv in subv_list -%}
-          {#- Add an explicit space if this is the first item -#}
           {%- if loop.first %} {% endif -%}
           {%- if sv is mapping -%}
-            {%- if sv.label and sv.value -%}[{{ sv.label }}]({{ sv.value }}){%- elif sv.value -%}{%- if sv.value is string and sv.value.startswith('http') -%}[{{ (sv.value.rstrip('/').split('/')|last).split('=')|last }}]({{ sv.value }}){%- else -%}{{ sv.value }}{%- endif -%}{%- endif -%}
-          {%- elif sv is string and sv.startswith('http') -%}[{{ (sv.rstrip('/').split('/')|last).split('=')|last }}]({{ sv }}){%- else -%}{{ sv }}{%- endif -%}
+            {%- if sv.label and sv.value -%}[{{ sv.label }}]({{ sv.value }}){%- elif sv.value -%}{%- if sv.value is string and sv.value.startswith('http') -%}[{{ (sv.value.rstrip('/').split('/')|last).split('=')|last }}]({{ sv.value }}){%- else -%}{{ sv.value | string | replace('\n', '<br>\n      ') }}{%- endif -%}{%- endif -%}
+          {%- elif sv is string and sv.startswith('http') -%}[{{ (sv.rstrip('/').split('/')|last).split('=')|last }}]({{ sv }}){%- else -%}{{ sv | string | replace('\n', '<br>\n      ') }}{%- endif -%}
           {%- if not loop.last %} ; {% endif -%}
         {%- endfor -%}
-{%- endfor -%}
+        {%- endfor -%}
       {%- else -%}
-        {%- if item is string and item.startswith('http') -%}[{{ (item.rstrip('/').split('/')|last).split('=')|last }}]({{ item }}){%- else -%}{{ item }}{%- endif -%}
+        {#- Applied <br> replacement for simple multiline strings -#}
+        {%- if item is string and item.startswith('http') -%}[{{ (item.rstrip('/').split('/')|last).split('=')|last }}]({{ item }}){%- else -%}{{ item | string | replace('\n', '<br>\n      ') }}{%- endif -%}
       {%- endif -%}
     {%- endfor %}
 {% endfor %}
@@ -113,27 +113,50 @@
 {{ content.markdown_content }}
 {% endif %}
 
+{# ==== BIBLATEX ====}
+{% if bibtex %}
+## BibTeX Citation
+[:octicons-book-16: Download citation](https://github.com/NicholasCorniaOrpheus/accademia-degli-incompresi/tree/main/data/accademia-degli-incompresi/{{ bibtex | replace('./', '') }}){ .md-button }
+{% endif %}
+
 {# ========== 6. DIGITAL ASSETS (OPENSEADRAGON) ========== #}
 {%- if assets and (assets.iiif or assets.jpg) %}
 
 ## Digital Assets
 
 ??? abstract "Digitised images"
-    <div id="openseadragon-container" style="height: 800px; border: 1px solid #ddd; border-radius: 8px; overflow: hidden; background: #333;">
-        <div id="osd-viewer" style="width: 100%; height: 100%;"></div>
-    </div>
 
-    <!-- Configure OpenSeadragon -->
-    <script>
-      window.kbGraphConfig = window.kbGraphConfig || {};
-      window.kbGraphConfig.assets = {
-        base_github_url: "https://raw.githubusercontent.com/NicholasCorniaOrpheus/tresor-des-demoiselles/main/data/vault/",
-        local_path: "{{ (assets.local_asset_path or '') | replace('./', '') }}/",
-        images: {{ (assets.jpg or []) | tojson }},
-        iiif: "{{ assets.iiif or '' }}"
-      };
-    </script>
+{%- set iiif_list = [] -%}
+{%- if assets.iiif is defined and assets.iiif %}
+  {%- if assets.iiif is iterable and assets.iiif is not string %}
+    {%- set iiif_list = assets.iiif %}
+  {%- else %}
+    {%- set iiif_list = [assets.iiif] %}
+  {%- endif %}
+{%- endif %}
 
-    {% endif %}
+{%- if iiif_list | length > 0 %}
+  {%- for manifest in iiif_list %}
+<div id="openseadragon-container-{{ loop.index0 }}" data-admonition-title="Digitised images" style="height:800px;border:1px solid #ddd;border-radius:8px;overflow:hidden;background:#333;margin-bottom:12px;">
+  <div id="osd-viewer-{{ loop.index0 }}" class="osd-viewer" data-manifest='{{ manifest | tojson | safe }}' style="width:100%;height:100%;"></div>
+</div>
+  {%- endfor %}
+{%- else %}
+<div id="openseadragon-container-0" data-admonition-title="Digitised images" style="height:800px;border:1px solid #ddd;border-radius:8px;overflow:hidden;background:#333;margin-bottom:12px;">
+  <div id="osd-viewer-0" class="osd-viewer" style="width:100%;height:100%;"></div>
+</div>
+{%- endif %}
+
+<script>
+window.kbGraphConfig = window.kbGraphConfig || {};
+window.kbGraphConfig.assets = {
+  base_github_url: "https://raw.githubusercontent.com/NicholasCorniaOrpheus/accademia-degli-incompresi/main/data/accademia-degli-incompresi/",
+  local_path: "{{ (assets.local_asset_path or '') | replace('./', '') }}/",
+  images: {{ (assets.jpg or []) | tojson }},
+  iiif: {{ iiif_list | tojson }}
+};
+</script>
+
+{%- endif %}
 
 

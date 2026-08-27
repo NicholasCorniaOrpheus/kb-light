@@ -1,7 +1,7 @@
 [
-	{"namespace": "tdd",
-	 "base_URI": "https://nicholascorniaorpheus.github.io/tresor-des-demoiselles/entity/",
-	 "documentation": "https://nicholascorniaorpheus.github.io/tresor-des-demoiselles/",
+	{"namespace": "adi",
+	 "base_URI": "https://nicholascorniaorpheus.github.io/accademia-degli-incompresi/entity/",
+	 "documentation": "https://nicholascorniaorpheus.github.io/accademia-degli-incompresi/",
 	 "version": 1
 	},
 
@@ -61,10 +61,24 @@
 	},
 
 	{"namespace": "bibo",
-	 "base_URI": "http://purl.org/ontology/bibo/#:",
-	 "documentation": "https://d-nb.info/standards/elementset/gnd#",
-	 "version": 1.5
+	 "base_URI": "http://purl.org/ontology/bibo/#",
+	 "documentation": "https://www.dublincore.org/specifications/bibo/bibo/",
+	 "version": 1.0
+	},
+
+	{"namespace": "pdc",
+	 "base_URI": "http://postdata.linhd.uned.es/ontology/postdata-core#",
+	 "documentation": "https://postdata.linhd.uned.es/ontology/postdata-core/documentation/index-en.html",
+	 "version": 2.0
+	},
+
+	{"namespace": "edm",
+	 "base_URI": "http://www.europeana.eu/schemas/edm/",
+	 "documentation": "https://postdata.linhd.uned.es/ontology/postdata-core/documentation/index-en.html",
+	 "version": 5.2
 	}
+
+
 
 
 ]

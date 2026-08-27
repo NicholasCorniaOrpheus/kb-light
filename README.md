@@ -1,6 +1,6 @@
 # KBlight - Knowledge Base Light
 
-A Python package that generates a static web application from your Obsidian vault notes. It is aimed at researchers in Digital Humanities wishing to publish their research in a sustaible, yet FAIR compatible manner.
+A Python package that generates a static web application from your Obsidian vault notes. It is aimed at researchers in Digital Humanities wishing to publish their research in a sustainable, yet FAIR compatible manner.
 
 ## Installation
 

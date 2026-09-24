@@ -8,6 +8,9 @@ from kblight import utilities
 def generate_mkdocs_pages(
     GITHUB_RAW_BASE: str, YAML_PATH: Path, OUTPUT_PATH: Path, TEMPLATE_FILE: str
 ):
+    # Remove empty YAML files due to renaming.
+    empty_yamls = []
+
     # 1. Setup Jinja2 Environment
     print(f"Importing template from {TEMPLATE_FILE}...")
     env = Environment(loader=FileSystemLoader("."))
@@ -60,5 +63,11 @@ def generate_mkdocs_pages(
                 f.write(output_md)
         else:
             print(f"❌ Error: Missing ID in {yaml_file.name}")
+            empty_yamls.append(yaml_file)
+
+    # Cleanup empty YAMLs, if they have no ID.
+    print("Removing empty YAMLs from renamed entities...")
+    for file in empty_yamls:
+        file.unlink(missing_ok=True)
 
     print(f"✅ Generated pages in {OUTPUT_PATH}")

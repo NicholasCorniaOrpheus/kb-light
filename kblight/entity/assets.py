@@ -72,7 +72,7 @@ def extract_assets_from_local_paths(
         if bibtex_path and not is_nan and isinstance(bibtex_path, str):
             if not bibtex_path.startswith("http"):
                 bibtex_rel_path = bibtex_path.lstrip("./")
-                full_url = f"{vault_base_url}/{bibtex_rel_path}".replace("//", "/")
+                full_url = f"{vault_base_url}{bibtex_rel_path}"
                 entity["assets"]["bibtex"] = full_url
         else:
             # If it is NaN or missing, set it to an empty list to avoid D3 errors

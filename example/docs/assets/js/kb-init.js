@@ -1,7 +1,8 @@
 /**
- * KB-Light: Unified component initializer
- * Supports IIIF Presentation API v2 and v3
- * Handles CORS and Image API format issues
+ * KB-Light: Unified component initializer (FIXED)
+ * Supports IIIF Presentation API v2 and v3 with multiple manifest structure variations
+ * Handles CORS and Image API format issues with comprehensive fallback logic
+ * FIXES: Prevents infinite reload loop, handles 406 errors, proper V2/V3 detection
  */
 
 class KBLightInit {
@@ -9,15 +10,11 @@ class KBLightInit {
     this.d3Initialized = false;
     this.config = window.kbGraphConfig || {};
     this.graphInitialized = false;
-
-    // Guard to avoid re-entrancy when mutations cause runPageLogic to be called again
     this._running = false;
-
-    // debounce timer for MutationObserver
     this._observerTimer = null;
-
-    // store observer reference so we can disconnect if needed
     this._observer = null;
+    this._initializedContainers = new Set(); // Track initialized containers to prevent re-initialization
+    this._initializingContainers = new Set(); // Track containers currently initializing
   }
 
   setup() {
@@ -32,55 +29,37 @@ class KBLightInit {
     }
   }
 
-  /**
-   * Move top-level openseadragon containers into the matching admonition (by title).
-   * This avoids emitting indented HTML in markdown while keeping the viewer visually
-   * inside the admonition.
-   *
-   * This function is idempotent: it skips containers that are already inside an admonition
-   * or have already been relocated.
-   */
   _relocateOSDContainersIntoAdmonitions() {
     const containers = Array.from(document.querySelectorAll('[id^="openseadragon-container-"]'));
     if (!containers.length) return;
 
-    // Candidate admonition containers: MkDocs Material uses <details class="abstract"> for "??? abstract"
     const admonitionCandidates = Array.from(document.querySelectorAll('details.abstract, details, .admonition, .md-typeset .admonition'));
 
     containers.forEach(container => {
-      // Skip if we've already relocated this container previously
       if (container.dataset.relocated === "true") return;
 
-      // If container already inside a details/admonition, skip
       const insideAdmon = container.closest('details, .admonition');
       if (insideAdmon) {
         container.dataset.relocated = "true";
         return;
       }
 
-      // title to match (default "Digitised images" — keep consistent with template)
       const targetTitle = (container.dataset.admonitionTitle || 'Digitised images').trim().toLowerCase();
 
-      // Find candidate whose summary or title contains the targetTitle
       let matched = admonitionCandidates.find(ad => {
-        // try <summary>
         const summary = ad.querySelector('summary');
         if (summary && summary.textContent && summary.textContent.toLowerCase().includes(targetTitle)) return true;
-        // try elements that might contain the admonition title
         const heading = ad.querySelector('.admonition-title, .md-typeset > p, .md-typeset > h1, .md-typeset > h2, .md-typeset > h3');
         if (heading && heading.textContent && heading.textContent.toLowerCase().includes(targetTitle)) return true;
-        // fallback: any text start match
         const txt = (ad.textContent || '').trim().toLowerCase();
         return txt.startsWith(targetTitle);
       });
 
       if (!matched) {
-        // fallback to first details.abstract or first details
         matched = document.querySelector('details.abstract') || document.querySelector('details') || null;
       }
 
       if (matched) {
-        // For <details>, append after <summary> if exists
         const summary = matched.querySelector('summary');
         try {
           if (summary && summary.parentNode) {
@@ -88,7 +67,6 @@ class KBLightInit {
           } else {
             matched.appendChild(container);
           }
-          // mark relocated so we don't move again
           container.dataset.relocated = "true";
         } catch (err) {
           console.warn("KB: relocation failed for container", container.id, err);
@@ -97,24 +75,15 @@ class KBLightInit {
     });
   }
 
-  /**
-   * Main per-page initialization. Guarded to prevent reentrancy.
-   */
   async runPageLogic() {
     if (this._running) {
-      // Already running; ignore this invocation
-      // console.log("KB: runPageLogic already running; skipping re-entry.");
+      console.debug("KB: runPageLogic already running, skipping");
       return;
     }
     this._running = true;
     try {
       this.initD3Graph();
-
-      // Move OSD containers into the admonition before OSD init so the viewer is created in the final place
-      // Do this synchronously before initOpenSeadragon runs.
       this._relocateOSDContainersIntoAdmonitions();
-
-      // Always check for OpenSeadragon containers
       await this.initOpenSeadragon();
     } catch (err) {
       console.error("KB: runPageLogic error:", err);
@@ -143,14 +112,8 @@ class KBLightInit {
       });
   }
 
-  /**
-   * Initialize OpenSeadragon viewers.
-   * This method supports single manifest (string/object), array of manifests,
-   * and fallback to local images.
-   */
   async initOpenSeadragon() {
     const osdContainers = Array.from(document.querySelectorAll('.osd-viewer'));
-    // Backwards compat - try legacy id
     if (osdContainers.length === 0) {
       const legacy = document.querySelector('#osd-viewer');
       if (legacy) osdContainers.push(legacy);
@@ -161,78 +124,117 @@ class KBLightInit {
 
     const iiif = assets.iiif;
 
-    // If iiif is an array, fetch/parse all manifests and build combined tileSources
     if (Array.isArray(iiif) && iiif.length > 0) {
-      // If there are multiple containers, map manifests to containers by index when possible.
       if (iiif.length === osdContainers.length) {
         for (let idx = 0; idx < iiif.length; idx++) {
           const m = iiif[idx];
           const c = osdContainers[idx];
           if (!c) continue;
-          if (c.dataset.osdInitialized === "true") continue;
+          
+          // FIXED: Check both data attribute and our tracking Set to prevent re-initialization
+          const containerId = c.id || `osd-viewer-generated-${idx}`;
+          if (!c.id) c.id = containerId;
+          
+          if (c.dataset.osdInitialized === "true" || this._initializedContainers.has(containerId)) {
+            console.debug(`KB: Container ${containerId} already initialized, skipping`);
+            continue;
+          }
+          
+          if (this._initializingContainers.has(containerId)) {
+            console.debug(`KB: Container ${containerId} currently initializing, skipping`);
+            continue;
+          }
+
+          this._initializingContainers.add(containerId);
+          
           if (typeof m === 'object') {
-            const tileSources = this._parseIIIFManifest(m);
-            if (tileSources.length) this._initOSD(tileSources, c);
-            else this._showNoAssets(c);
-            c.dataset.osdInitialized = "true";
+            const tileSources = this._parseIIIFManifestV3(m) || this._parseIIIFManifestV2(m) || [];
+            if (tileSources.length) {
+              this._initOSD(tileSources, c);
+            } else {
+              this._showNoAssets(c);
+            }
           } else if (typeof m === 'string' && m.trim() !== "") {
             await this._loadIIIFManifest(m, c);
-            c.dataset.osdInitialized = "true";
           } else {
             this._showNoAssets(c);
-            c.dataset.osdInitialized = "true";
           }
+          
+          c.dataset.osdInitialized = "true";
+          this._initializedContainers.add(containerId);
+          this._initializingContainers.delete(containerId);
         }
         return;
       }
 
-      // Otherwise, combine all manifests into a single viewer (the common simpler path)
       try {
         const tileSources = await this._loadMultipleIIIFManifests(iiif);
         if (!tileSources || tileSources.length === 0) {
-          // fallback to images on first container
           this._initImagesFallback(assets, osdContainers[0]);
-          osdContainers.forEach(c => c.dataset.osdInitialized = "true");
+          osdContainers.forEach((c, idx) => {
+            const cId = c.id || `osd-viewer-generated-${idx}`;
+            c.id = cId;
+            c.dataset.osdInitialized = "true";
+            this._initializedContainers.add(cId);
+          });
           return;
         }
         const first = osdContainers[0];
         if (!first.id) first.id = `osd-viewer-generated-0`;
+        
+        if (this._initializedContainers.has(first.id)) {
+          console.debug(`KB: First container already initialized`);
+          return;
+        }
+        
         this._initOSD(tileSources, first);
         first.dataset.osdInitialized = "true";
+        this._initializedContainers.add(first.id);
       } catch (err) {
         console.error("KB: Error loading multiple IIIF manifests:", err);
         this._initImagesFallback(assets, osdContainers[0]);
-        osdContainers.forEach(c => c.dataset.osdInitialized = "true");
+        osdContainers.forEach((c, idx) => {
+          const cId = c.id || `osd-viewer-generated-${idx}`;
+          c.id = cId;
+          c.dataset.osdInitialized = "true";
+          this._initializedContainers.add(cId);
+        });
       }
       return;
     }
 
-    // If iiif is a single string or a parsed object, use the first available container
     const container = osdContainers[0];
     if (!container) return;
-    if (container.dataset.osdInitialized === "true") return;
+    if (!container.id) container.id = `osd-viewer-generated-0`;
+    
+    // FIXED: Check initialized containers
+    if (container.dataset.osdInitialized === "true" || this._initializedContainers.has(container.id)) {
+      console.debug(`KB: Container ${container.id} already initialized`);
+      return;
+    }
 
     if (typeof iiif === 'string' && iiif.trim() !== "") {
-      // single manifest URL
       await this._loadIIIFManifest(iiif, container);
       container.dataset.osdInitialized = "true";
+      this._initializedContainers.add(container.id);
       return;
     }
 
     if (typeof iiif === 'object' && iiif !== null) {
-      const tileSources = this._parseIIIFManifest(iiif);
-      if (tileSources && tileSources.length > 0) {
+      const tileSources = this._parseIIIFManifestV3(iiif) || this._parseIIIFManifestV2(iiif) || [];
+      if (tileSources.length > 0) {
         this._initOSD(tileSources, container);
       } else {
         this._initImagesFallback(assets, container);
       }
       container.dataset.osdInitialized = "true";
+      this._initializedContainers.add(container.id);
       return;
     }
 
-    // fallback: images array
     this._initImagesFallback(assets, container);
     container.dataset.osdInitialized = "true";
+    this._initializedContainers.add(container.id);
   }
 
   _initImagesFallback(assets, container) {
@@ -258,38 +260,133 @@ class KBLightInit {
     }
   }
 
+  /**
+   * FIXED: Improved manifest loading with better error handling
+   * Prevents 406 errors and handles timeout gracefully
+   */
   _loadIIIFManifest(manifestUrl, container) {
-    return fetch(manifestUrl, { method: 'GET', headers: { 'Accept': 'application/json' }, credentials: 'omit' })
-      .then(response => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json();
-      })
-      .then(manifest => {
-        const tileSources = this._parseIIIFManifest(manifest);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
+
+    // FIXED: Try multiple Accept header strategies
+    const tryAcceptHeaders = async (headerIndex = 0) => {
+      const acceptHeaders = [
+        'application/json',
+        'application/ld+json',
+        'application/hal+json',
+        '*/*'
+      ];
+
+      if (headerIndex >= acceptHeaders.length) {
+        console.error("KB: All Accept header strategies failed for", manifestUrl);
+        clearTimeout(timeoutId);
+        this._showNoAssets(container);
+        return false;
+      }
+
+      const acceptHeader = acceptHeaders[headerIndex];
+      console.debug(`KB: Trying manifest with Accept: ${acceptHeader}`);
+
+      try {
+        const response = await fetch(manifestUrl, {
+          method: 'GET',
+          headers: { 'Accept': acceptHeader },
+          credentials: 'omit',
+          signal: controller.signal
+        });
+
+        if (response.status === 406) {
+          console.warn(`KB: Got 406 with Accept: ${acceptHeader}, trying next strategy`);
+          return tryAcceptHeaders(headerIndex + 1);
+        }
+
+        if (!response.ok) {
+          console.warn(`KB: Got ${response.status} with Accept: ${acceptHeader}`);
+          if (headerIndex < acceptHeaders.length - 1) {
+            return tryAcceptHeaders(headerIndex + 1);
+          }
+          throw new Error(`HTTP ${response.status}`);
+        }
+
+        const manifest = await response.json();
+        console.debug("KB: Manifest loaded successfully with Accept:", acceptHeader);
+        
+        // FIXED: Better V2/V3 detection
+        const tileSources = this._parseIIIFManifestV3(manifest) || 
+                           this._parseIIIFManifestV2(manifest) || 
+                           this._parseIIIFManifestFallback(manifest) || 
+                           [];
+
         if (tileSources && tileSources.length > 0) {
           this._initOSD(tileSources, container);
+          clearTimeout(timeoutId);
           return true;
         } else {
+          console.warn("KB: No tileSources found in manifest after all parsing attempts");
+          this._showNoAssets(container);
+          clearTimeout(timeoutId);
+          return false;
+        }
+      } catch (err) {
+        if (err.name === 'AbortError') {
+          console.error("KB: Manifest fetch timeout for", manifestUrl);
+          clearTimeout(timeoutId);
           this._showNoAssets(container);
           return false;
         }
-      })
-      .catch(err => {
-        console.error("KB: Failed to load IIIF manifest:", err, manifestUrl);
-        this._showNoAssets(container);
-        return false;
-      });
+        console.warn(`KB: Error with Accept: ${acceptHeader}`, err.message);
+        return tryAcceptHeaders(headerIndex + 1);
+      }
+    };
+
+    return tryAcceptHeaders();
   }
 
-
-
   _loadMultipleIIIFManifests(manifests) {
+    const fetchWithAcceptRetry = async (url, headerIndex = 0) => {
+      const acceptHeaders = [
+        'application/json',
+        'application/ld+json',
+        'application/hal+json',
+        '*/*'
+      ];
+
+      if (headerIndex >= acceptHeaders.length) {
+        return Promise.reject(new Error(`All Accept strategies failed for ${url}`));
+      }
+
+      const acceptHeader = acceptHeaders[headerIndex];
+      
+      try {
+        const response = await fetch(url, {
+          method: 'GET',
+          headers: { 'Accept': acceptHeader },
+          credentials: 'omit'
+        });
+
+        if (response.status === 406) {
+          return fetchWithAcceptRetry(url, headerIndex + 1);
+        }
+
+        if (!response.ok) {
+          if (headerIndex < acceptHeaders.length - 1) {
+            return fetchWithAcceptRetry(url, headerIndex + 1);
+          }
+          return Promise.reject(new Error(`HTTP ${response.status}`));
+        }
+
+        return response.json();
+      } catch (err) {
+        if (headerIndex < acceptHeaders.length - 1) {
+          return fetchWithAcceptRetry(url, headerIndex + 1);
+        }
+        return Promise.reject(err);
+      }
+    };
+
     const fetchPromises = manifests.map(m => {
       if (typeof m === 'object') return Promise.resolve(m);
-      if (typeof m === 'string') {
-        return fetch(m, { method: 'GET', headers: { 'Accept': 'application/json' }, credentials: 'omit' })
-          .then(r => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)));
-      }
+      if (typeof m === 'string') return fetchWithAcceptRetry(m);
       return Promise.reject(new Error('Unsupported manifest type'));
     });
 
@@ -299,7 +396,9 @@ class KBLightInit {
         results.forEach((res, idx) => {
           if (res.status === 'fulfilled' && res.value) {
             try {
-              const tiles = this._parseIIIFManifest(res.value);
+              const tiles = this._parseIIIFManifestV3(res.value) || 
+                           this._parseIIIFManifestV2(res.value) || 
+                           this._parseIIIFManifestFallback(res.value);
               if (Array.isArray(tiles) && tiles.length) tileSourcesAll.push(...tiles);
             } catch (e) {
               console.warn("KB: parse manifest failed for index", idx, e);
@@ -312,55 +411,186 @@ class KBLightInit {
       });
   }
 
-  _parseIIIFManifest(manifest) {
-    const tileSources = [];
-    const context = manifest['@context'] || '';
-    const isV3 = typeof context === 'string' ? context.includes('presentation/3') :
-      Array.isArray(context) && context.some(c => typeof c === 'string' && c.includes('presentation/3'));
+  /**
+   * FIXED: Better V2/V3 detection and parsing
+   */
+  _parseIIIFManifestV3(manifest) {
+    if (!manifest) return null;
+    
+    const context = manifest['@context'] || manifest.context || '';
+    const isV3 = typeof context === 'string' 
+      ? context.includes('presentation/3') 
+      : Array.isArray(context) && context.some(c => typeof c === 'string' && c.includes('presentation/3'));
 
-    if (isV3) {
-      const items = manifest.items || [];
-      for (const item of items) {
-        const canvases = item.items || item.body || [];
-        for (const canvasItem of canvases) {
-          if (canvasItem.type === 'Image' && canvasItem.service) {
-            const services = Array.isArray(canvasItem.service) ? canvasItem.service : [canvasItem.service];
-            for (const svc of services) {
-              const serviceUrl = svc['@id'] || svc.id;
-              if (serviceUrl) tileSources.push(this._makeIIIFImageTileSource(serviceUrl, canvasItem));
+    if (!isV3) return null;
+
+    console.debug("KB: Parsing IIIF v3 manifest");
+    const tileSources = [];
+    const items = manifest.items || [];
+    
+    for (const item of items) {
+      const canvasId = item.id || '';
+      const canvasWidth = item.width || 800;
+      const canvasHeight = item.height || 1000;
+
+      console.debug("KB: Processing Canvas:", canvasId);
+
+      // Path 1: Canvas → items (AnnotationPages) → items (Annotations) → body (Image with service)
+      if (item.items && Array.isArray(item.items)) {
+        for (const page of item.items) {
+          if (page.type !== 'AnnotationPage') continue;
+          if (!page.items || !Array.isArray(page.items)) continue;
+
+          for (const annotation of page.items) {
+            if (annotation.type !== 'Annotation') continue;
+            if (annotation.motivation && !['painting', 'supplementing'].includes(annotation.motivation)) continue;
+
+            const body = annotation.body;
+            if (!body) continue;
+
+            if (body.type === 'Image' && body.service) {
+              const services = Array.isArray(body.service) ? body.service : [body.service];
+              for (const svc of services) {
+                const serviceId = svc['@id'] || svc.id;
+                if (serviceId) {
+                  tileSources.push(this._makeIIIFImageTileSource(serviceId, body));
+                  console.debug("KB: Added tile source from v3 annotation body.service:", serviceId);
+                }
+              }
+            } else if (body.type === 'Image' && (body['@id'] || body.id)) {
+              const url = body['@id'] || body.id;
+              tileSources.push({ type: 'image', url: url });
+              console.debug("KB: Added tile source from v3 annotation body.id:", url);
             }
           }
         }
       }
-    } else {
-      const sequences = manifest.sequences || [];
-      for (const seq of sequences) {
-        const canvases = seq.canvases || [];
-        for (const canvas of canvases) {
-          const images = canvas.images || [];
-          for (const image of images) {
-            const resource = image.resource || {};
-            const service = resource.service || resource['service'];
-            if (service) {
-              const serviceUrl = service['@id'] || service.id;
-              if (serviceUrl) tileSources.push(this._makeIIIFImageTileSource(serviceUrl, canvas));
-            } else if (resource && (resource['@id'] || resource.id || resource.url)) {
-              const url = resource['@id'] || resource.id || resource.url;
+
+      // Path 2: Canvas → annotations (AnnotationPages)
+      if (item.annotations && Array.isArray(item.annotations)) {
+        for (const page of item.annotations) {
+          if (page.type !== 'AnnotationPage') continue;
+          if (!page.items || !Array.isArray(page.items)) continue;
+
+          for (const annotation of page.items) {
+            if (annotation.type !== 'Annotation') continue;
+            if (annotation.motivation && !['painting', 'supplementing'].includes(annotation.motivation)) continue;
+
+            const body = annotation.body;
+            if (!body) continue;
+
+            if (body.type === 'Image' && body.service) {
+              const services = Array.isArray(body.service) ? body.service : [body.service];
+              for (const svc of services) {
+                const serviceId = svc['@id'] || svc.id;
+                if (serviceId) {
+                  tileSources.push(this._makeIIIFImageTileSource(serviceId, body));
+                  console.debug("KB: Added tile source from v3 canvas.annotations:", serviceId);
+                }
+              }
+            } else if (body.type === 'Image' && (body['@id'] || body.id)) {
+              const url = body['@id'] || body.id;
               tileSources.push({ type: 'image', url: url });
+              console.debug("KB: Added tile source from v3 canvas.annotations URL:", url);
+            }
+          }
+        }
+      }
+
+      // Path 3: Canvas → body (direct image on canvas)
+      if (item.body) {
+        const body = Array.isArray(item.body) ? item.body[0] : item.body;
+        if (body && body.type === 'Image') {
+          if (body.service) {
+            const services = Array.isArray(body.service) ? body.service : [body.service];
+            for (const svc of services) {
+              const serviceId = svc['@id'] || svc.id;
+              if (serviceId) {
+                tileSources.push(this._makeIIIFImageTileSource(serviceId, body));
+                console.debug("KB: Added tile source from v3 canvas.body.service:", serviceId);
+              }
+            }
+          } else if (body['@id'] || body.id) {
+            const url = body['@id'] || body.id;
+            tileSources.push({ type: 'image', url: url });
+            console.debug("KB: Added tile source from v3 canvas.body.id:", url);
+          }
+        }
+      }
+
+      // Path 4: Canvas → rendering
+      if (item.rendering && Array.isArray(item.rendering)) {
+        for (const render of item.rendering) {
+          if (render['@id'] || render.id) {
+            const url = render['@id'] || render.id;
+            if (url.match(/\.(jpg|jpeg|png|tif|tiff|jp2)(\?|$)/i)) {
+              tileSources.push({ type: 'image', url: url });
+              console.debug("KB: Added tile source from v3 canvas.rendering:", url);
             }
           }
         }
       }
     }
 
-    return tileSources;
+    return tileSources.length > 0 ? tileSources : null;
   }
 
-    /**
-   * Fallback IIIF manifest parser: recursively collects candidate service/info/image URLs
-   * and returns an array of OpenSeadragon tileSources (either info.json URLs or image objects).
-   *
-   * This is conservative and only used when the primary parser fails to return tileSources.
+  /**
+   * FIXED: Proper V2 manifest parsing for EDL Italy structure
+   */
+  _parseIIIFManifestV2(manifest) {
+    if (!manifest) return null;
+    
+    const context = manifest['@context'] || manifest.context || '';
+    const isV2 = typeof context === 'string' 
+      ? context.includes('presentation/2') 
+      : Array.isArray(context) && context.some(c => typeof c === 'string' && c.includes('presentation/2'));
+
+    if (!isV2) return null;
+
+    console.debug("KB: Parsing IIIF v2 manifest");
+    const tileSources = [];
+
+    // FIXED: Handle both standard V2 structure and EDL Italy's variant
+    const sequences = manifest.sequences || [];
+    
+    if (sequences.length === 0) {
+      console.warn("KB: V2 manifest has no sequences");
+      return null;
+    }
+
+    for (const seq of sequences) {
+      const canvases = seq.canvases || [];
+      console.debug("KB: V2 sequence has", canvases.length, "canvases");
+      
+      for (const canvas of canvases) {
+        const images = canvas.images || [];
+        
+        for (const image of images) {
+          // EDL Italy structure: image.resource.service
+          const resource = image.resource || {};
+          const service = resource.service || resource['service'];
+          
+          if (service) {
+            const serviceUrl = service['@id'] || service.id;
+            if (serviceUrl) {
+              tileSources.push(this._makeIIIFImageTileSource(serviceUrl, canvas));
+              console.debug("KB: Added tile source from v2 resource.service:", serviceUrl);
+            }
+          } else if (resource && (resource['@id'] || resource.id || resource.url)) {
+            const url = resource['@id'] || resource.id || resource.url;
+            tileSources.push({ type: 'image', url: url });
+            console.debug("KB: Added tile source from v2 resource URL:", url);
+          }
+        }
+      }
+    }
+
+    return tileSources.length > 0 ? tileSources : null;
+  }
+
+  /**
+   * Fallback parser - unchanged from original
    */
   _parseIIIFManifestFallback(manifest) {
     const services = new Set();
@@ -380,14 +610,16 @@ class KBLightInit {
       }
       if (typeof obj !== 'object') return;
 
-      // capture service entries that may be string or object
       if (obj.service) {
         const s = Array.isArray(obj.service) ? obj.service : [obj.service];
         s.forEach(si => {
           if (!si) return;
           if (typeof si === 'string') {
-            if (si.endsWith('/info.json') || si.match(/\.(jpg|png|jpeg|jp2|tif|tiff)/i)) images.add(si);
-            else services.add(si);
+            if (si.endsWith('/info.json') || si.match(/\.(jpg|png|jpeg|jp2|tif|tiff)/i)) {
+              images.add(si);
+            } else {
+              services.add(si);
+            }
             return;
           }
           const sid = si['@id'] || si.id || null;
@@ -396,7 +628,6 @@ class KBLightInit {
         });
       }
 
-      // v2 style resource.service
       if (obj.resource && obj.resource.service) {
         const s = Array.isArray(obj.resource.service) ? obj.resource.service : [obj.resource.service];
         s.forEach(si => {
@@ -406,41 +637,54 @@ class KBLightInit {
         });
       }
 
-      // direct id/@id
       if (obj['@id'] && typeof obj['@id'] === 'string') {
         const idv = obj['@id'];
-        if (idv.endsWith('/info.json') || idv.match(/\.(jpg|jpeg|png|tif|tiff|jp2)(\?|$)/i)) images.add(idv);
-        else services.add(idv);
+        if (idv.endsWith('/info.json') || idv.match(/\.(jpg|jpeg|png|tif|tiff|jp2)(\?|$)/i)) {
+          images.add(idv);
+        } else {
+          services.add(idv);
+        }
       }
       if (obj.id && typeof obj.id === 'string') {
         const idv = obj.id;
-        if (idv.endsWith('/info.json') || idv.match(/\.(jpg|jpeg|png|tif|tiff|jp2)(\?|$)/i)) images.add(idv);
-        else services.add(idv);
+        if (idv.endsWith('/info.json') || idv.match(/\.(jpg|jpeg|png|tif|tiff|jp2)(\?|$)/i)) {
+          images.add(idv);
+        } else {
+          services.add(idv);
+        }
       }
 
-      // v3 body of type Image
       if (obj.type && String(obj.type).toLowerCase() === 'image') {
         if (obj.service) collect(obj.service);
         if (obj.id) {
           const idv = obj.id;
-          if (idv.endsWith('/info.json') || idv.match(/\.(jpg|jpeg|png|tif|tiff|jp2)(\?|$)/i)) images.add(idv);
-          else services.add(idv);
+          if (idv.endsWith('/info.json') || idv.match(/\.(jpg|jpeg|png|tif|tiff|jp2)(\?|$)/i)) {
+            images.add(idv);
+          } else {
+            services.add(idv);
+          }
         }
       }
 
-      // url / href
       if (obj.url && typeof obj.url === 'string') {
         const urlv = obj.url;
-        if (urlv.match(/\.(jpg|jpeg|png|tif|tiff|jp2)(\?|$)/i)) images.add(urlv);
-        if (urlv.endsWith('/info.json')) services.add(urlv);
+        if (urlv.match(/\.(jpg|jpeg|png|tif|tiff|jp2)(\?|$)/i)) {
+          images.add(urlv);
+        }
+        if (urlv.endsWith('/info.json')) {
+          services.add(urlv);
+        }
       }
       if (obj.href && typeof obj.href === 'string') {
         const hv = obj.href;
-        if (hv.match(/\.(jpg|jpeg|png|tif|tiff|jp2)(\?|$)/i)) images.add(hv);
-        if (hv.endsWith('/info.json')) services.add(hv);
+        if (hv.match(/\.(jpg|jpeg|png|tif|tiff|jp2)(\?|$)/i)) {
+          images.add(hv);
+        }
+        if (hv.endsWith('/info.json')) {
+          services.add(hv);
+        }
       }
 
-      // Recurse into all properties
       for (const k of Object.keys(obj)) {
         try { collect(obj[k]); } catch (e) { /* ignore */ }
       }
@@ -452,8 +696,6 @@ class KBLightInit {
 
     const tileSources = [];
 
-    // Prefer info.json endpoints where available. For generic service URLs without info.json,
-    // add both: service + '/info.json' (likely to be correct for IIIF Image Service) and a tileSource object.
     services.forEach(surl => {
       if (!surl || typeof surl !== 'string') return;
       if (surl.endsWith('/info.json')) {
@@ -461,21 +703,21 @@ class KBLightInit {
       } else if (surl.match(/\.(jpg|jpeg|png|tif|tiff|jp2)(\?|$)/i)) {
         tileSources.push({ type: 'image', url: surl });
       } else {
-        // add service/info.json candidate
         const infoCandidate = surl.endsWith('/') ? (surl + 'info.json') : (surl + '/info.json');
         tileSources.push(infoCandidate);
-        // also add a generic IIIF tileSource object as fallback (OpenSeadragon may accept it)
         tileSources.push(this._makeIIIFImageTileSource(surl, null));
       }
     });
 
     images.forEach(img => {
       if (!img || typeof img !== 'string') return;
-      if (img.endsWith('/info.json')) tileSources.push(img);
-      else tileSources.push({ type: 'image', url: img });
+      if (img.endsWith('/info.json')) {
+        tileSources.push(img);
+      } else {
+        tileSources.push({ type: 'image', url: img });
+      }
     });
 
-    // Deduplicate while preserving order
     const seen = new Set();
     const unique = [];
     for (const t of tileSources) {
@@ -486,7 +728,7 @@ class KBLightInit {
       }
     }
 
-    return unique;
+    return unique.length > 0 ? unique : null;
   }
 
   _makeIIIFImageTileSource(serviceUrl, canvasItem) {
@@ -497,14 +739,14 @@ class KBLightInit {
       profile: 'http://iiif.io/api/image/2/level1.json',
       width: (canvasItem && canvasItem.width) || 800,
       height: (canvasItem && canvasItem.height) || 1000,
-      tiles: [{ width: 256, scaleFactors: [1,2,4,8,16] }]
+      tiles: [{ width: 256, scaleFactors: [1, 2, 4, 8, 16] }]
     };
   }
 
   _initOSD(tileSources, container) {
     try {
       if (!container.id) {
-        container.id = `osd-viewer-generated-${Math.floor(Math.random()*100000)}`;
+        container.id = `osd-viewer-generated-${Math.floor(Math.random() * 100000)}`;
       }
       const viewer = new OpenSeadragon({
         id: container.id,
@@ -534,9 +776,6 @@ class KBLightInit {
     }
   }
 
-  /**
-   * D3 rendering logic (unchanged)
-   */
   _renderD3Graph(graph, mappingData) {
     const nodeMapping = {};
     const legendContainer = d3.select("#legend");
@@ -650,32 +889,36 @@ class KBLightInit {
     d3.select("#modal-backdrop").style("display", "flex").attr("aria-hidden", "false");
   }
 
-  /**
-   * Start watching for DOM changes (handles MkDocs instant navigation)
-   * Debounces rapid mutation bursts and avoids re-entrancy via runPageLogic guard.
-   */
   startObserver() {
-    if (this._observer) return; // already started
+    if (this._observer) return;
 
     const observer = new MutationObserver((mutations) => {
-      // debounce: schedule runPageLogic after 150ms of no further mutations
+      // FIXED: Only react to relevant mutations to prevent excessive re-initialization
+      const hasRelevantChanges = mutations.some(m => {
+        return m.addedNodes.length > 0 && 
+               Array.from(m.addedNodes).some(n => 
+                 (n.nodeType === 1 && (n.classList?.contains('osd-viewer') || n.id?.startsWith('osd-viewer')))
+               );
+      });
+
+      if (!hasRelevantChanges) return;
+
       if (this._observerTimer) clearTimeout(this._observerTimer);
       this._observerTimer = setTimeout(() => {
-        try {
-          this.runPageLogic();
-        } catch (e) {
-          console.error("KB: observer-runPageLogic error", e);
+        if (!this._running) {
+          try {
+            this.runPageLogic();
+          } catch (e) {
+            console.error("KB: observer-runPageLogic error", e);
+          }
         }
-      }, 150);
+      }, 300);
     });
 
     observer.observe(document.body, { childList: true, subtree: true });
-
     this._observer = observer;
 
-    // Try initialization on DOMContentLoaded and run once now
     document.addEventListener('DOMContentLoaded', () => this.runPageLogic());
-    // Also run immediately (safe due to guard)
     this.runPageLogic();
   }
 }

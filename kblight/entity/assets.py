@@ -117,7 +117,7 @@ def extract_assets_from_local_paths(
             if not image_data.startswith("http"):
                 img_path = image_data.lstrip("./")
                 full_url = f"{vault_base_url}/{img_path}".replace("//", "/")
-                entity["assets"]["image"] = [{"value": full_url}]
+                entity["assets"]["image"] = full_url
         else:
             # If it is NaN or missing, set it to an empty list to avoid D3 errors
             entity["assets"]["image"] = ""

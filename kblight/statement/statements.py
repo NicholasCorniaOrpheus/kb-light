@@ -44,6 +44,10 @@ def organize_statements(yaml_dir: str | Path, properties_mapping_path: str | Pat
         # print(f"Current entity: {f.name}")
         entity_dict = utilities.yaml2dict(f)
 
+        if "metadata" in entity_dict.keys():
+            # skip already organised files
+            continue
+
         new_entity_dict = {
             "metadata": {},
             "statements": {},

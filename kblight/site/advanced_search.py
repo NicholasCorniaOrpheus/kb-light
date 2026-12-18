@@ -125,7 +125,7 @@ def generate_advanced_search_index(
                     )
                 except TypeError:
                     print(entity_index["properties"])
-                    input()
+                    # input()
                 try:
                     entity_index["properties"][filter_term].remove(None)
                 except ValueError:

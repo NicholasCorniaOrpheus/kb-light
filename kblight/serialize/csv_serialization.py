@@ -1,6 +1,7 @@
 import pandas as pd
 from kblight import utilities
 from pathlib import Path
+from tqdm import tqdm
 
 
 def flatten_json_entities_to_csv(
@@ -12,7 +13,7 @@ def flatten_json_entities_to_csv(
     json_dir = Path(json_dir)
     csv_dir = Path(csv_dir)
     csv_dir.mkdir(parents=True, exist_ok=True)  # Create output dir
-    for file in json_dir.glob("*.json"):
+    for file in tqdm(json_dir.glob("*.json"), desc="CSV serialization"):
         try:
             data = utilities.json2dict(file)
 

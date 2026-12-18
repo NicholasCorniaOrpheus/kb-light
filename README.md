@@ -20,6 +20,7 @@ uv add kblight
 
 - [Trésor des Demoiselles](https://nicholascorniaorpheus.github.io/tresor-des-demoiselles/)
 - [Accademia degli Incompresi](https://nicholascorniaorpheus.github.io/accademia-degli-incompresi/)
+- [Flemish Archive for Annotated Music (FAAM)](https://nicholascornia89.github.io/faam/)
 
 ## Setting up your local knowledge base
 
@@ -36,8 +37,8 @@ The YAML metadata supports nested properties, similar to Wikidata qualifiers and
 - Custom Javascript advanced search feature, with filters based on properties, timestamps and classes.
 - Unique identifiers are assigned to each entity, according to the [UUID](https://en.wikipedia.org/wiki/Universally_unique_identifier) standards via a truncated short identifier.
 - Custom [Jinja2](https://github.com/noirbizarre/jinja2) templates in order to generate Markdown pages for each entity according to their class.
-- Serialization of data in a variety of format, such as JSON, YAML, RDF Turtle and JSON-LD and CSV.
-- Graph visualization of statements via [D3.js](https://d3js.org/).
-- Integrate digital assets via IIIF manifests or simple URLs rendered via [OpenSeadragon](https://openseadragon.github.io/).
+- Serialization of data in a variety of formats, such as JSON, YAML, RDF Turtle, JSON-LD and CSV.
+- Graph visualization of statements via [D3.js](https://d3js.org/) library.
+- Integrate digital assets via IIIF manifests or GitHub stored URLs rendered via [OpenSeadragon](https://openseadragon.github.io/).
 - TEI visualization via [CETEIcean](https://github.com/teic/ceteicean) (still in development).
 - MEI visualization of music scores via [Verovio](https://www.verovio.org/index.xhtml) (still in development).

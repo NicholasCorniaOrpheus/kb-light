@@ -1,6 +1,7 @@
 import re
 from pathlib import Path
 import json
+from tqdm import tqdm
 
 from kblight import utilities
 
@@ -24,7 +25,7 @@ def generate_global_network(
     entity_uri_pattern = re.compile(re.escape(base_url) + r"\w+")
 
     # 1. Global Crawl to define all Nodes and Edges
-    for file in yaml_dir.glob("*.y*ml"):
+    for file in tqdm(yaml_dir.glob("*.y*ml"), desc="Global network"):
         data = utilities.yaml2dict(file)
         if not data:
             continue
@@ -56,7 +57,11 @@ def generate_global_network(
                 val = content.get("value")
                 if isinstance(val, str) and base_url in val:
                     links.append(
-                        {"source": entity_uri, "target": val, "property": current_prop}
+                        {
+                            "source": entity_uri,
+                            "target": val,
+                            "property": current_prop,
+                        }
                     )
                 # Recurse into qualifiers/references
                 for k, v in content.items():
@@ -65,7 +70,11 @@ def generate_global_network(
             elif isinstance(content, str) and base_url in content:
                 # Handle bare URI strings
                 links.append(
-                    {"source": entity_uri, "target": content, "property": current_prop}
+                    {
+                        "source": entity_uri,
+                        "target": content,
+                        "property": current_prop,
+                    }
                 )
 
         # Process all statement keys
@@ -116,8 +125,10 @@ def generate_backlinks_graphs(
 
     # Import whole graph
     G = utilities.json2dict(graph_json)
+    nodes = G.get("nodes", [])
+    links = G.get("links", [])
 
-    for node in G.get("nodes", []):
+    for node in tqdm(nodes, desc="Entity graphs"):
         g = {"nodes": [node]}
 
         # filter all links that have the node as source
